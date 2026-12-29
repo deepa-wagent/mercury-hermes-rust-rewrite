@@ -61,7 +61,9 @@ The [macOS arm64 package](https://github.com/itsflownium/mercury-hermes-rust-rew
 | Local group | Two members created with `bots.create` joined a group via `groups.create`. After `groups.open` and `session.resume`, one `prompt.submit` produced two replies and one completed `group.round.settled`. Retrying returned the same admission. |
 | Hosted rooms | `groups.capabilities` reported a disabled driver and room link. Both discovery responses omitted `groups.send`, `groups.retry` and `groups.replicate`. Each call returned JSON-RPC `-32601`. Use the local session flow for local groups only. |
 
-On a long Unix profile path, Mercury used its fallback control pointer. Hermes 1.1.2 rejected that directory layout with `invalid_control_pointer` before WebSocket negotiation. The successful runs used a direct socket. These checks leave long-path discovery, supervised restarts, other roles, live providers and other operating systems unverified.
+On a long Unix profile path, Mercury used its fallback control pointer. Hermes 1.1.2 rejected that directory layout with `invalid_control_pointer` before WebSocket negotiation. The successful package runs used a direct socket.
+
+The revised [Unix listener](crates/gateway/src/owner/unix.rs) gives the socket a profile-specific parent inside a new private temporary directory. Both pinned clients validated the new pointer and connected to the listener on macOS, including with a long temporary root. A development `mercury-gateway` build using `--no-default-features` also passed both complete approval, restart and group runs with the fallback socket. Its SHA-256 was `e18f44cc2023b88352855a3c8f21a8341027a3b39f95ce3b5c5be48a092833b9`. It advertised 278 methods. Disabling Reliquary removed `plugins.memory.source_read`, the only name difference from the package on these connections. To check a candidate executable, repeat the commands above with `--long-profile`. The driver requires an actual pointer in that mode. Supervised restarts, other roles, live providers and other operating systems still need separate checks.
 
 ### Methods changed through `56b897886c`
 

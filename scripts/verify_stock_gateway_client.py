@@ -333,7 +333,11 @@ def main() -> int:
     parser.add_argument("--source-checkout", type=Path, required=True)
     parser.add_argument("--client", choices=CLIENTS, default="original")
     parser.add_argument("--gateway-exe", type=Path, required=True)
+    parser.add_argument("--long-profile", action="store_true",
+                        help="require the Unix fallback control socket layout")
     args = parser.parse_args()
+    if args.long_profile and os.name != "posix":
+        parser.error("--long-profile requires Unix")
     gateway_exe = args.gateway_exe.resolve()
     if not gateway_exe.is_file():
         raise SystemExit(f"Rust gateway executable not found: {gateway_exe}")
@@ -345,7 +349,7 @@ def main() -> int:
     provider_thread.start()
     with tempfile.TemporaryDirectory(prefix="stock-gateway-") as temp:
         temp_root = Path(temp).resolve()
-        profile_home = temp_root / "mercury-home"
+        profile_home = temp_root / ("long-profile-" * 10 if args.long_profile else "mercury-home")
         profile_home.mkdir(mode=0o700)
         os.environ.pop("HERMES_TUI_GATEWAY_URL", None)
         os.environ["HERMES_HOME"] = os.environ["MERCURY_DATA_DIR"] = str(profile_home)
@@ -355,6 +359,9 @@ def main() -> int:
         try:
             provider_url = f"http://127.0.0.1:{provider.server_port}/v1"
             process, _info = _start_gateway(gateway_exe, profile_home, provider_url)
+            pointer = (profile_home / "gateway.sock.path").is_file()
+            if args.long_profile and not pointer:
+                raise AssertionError("long profile did not exercise the fallback socket")
             result = asyncio.run(_exercise(gateway_client, profile_home, temp_root, "once"))
             if args.client != "original":
                 _stop(process)
@@ -368,7 +375,7 @@ def main() -> int:
                 "result": "pass", "transport": "local control + /api/ws",
                 "stock_discovery": "ready", "stock_commit": CLIENTS[args.client],
                 "stock_protocol": gateway_client.GATEWAY_WS_PROTOCOL,
-                "method_count": len(result["methods"]), **result,
+                "fallback_socket": pointer, "method_count": len(result["methods"]), **result,
             }, indent=2))
             return 0
         finally:
