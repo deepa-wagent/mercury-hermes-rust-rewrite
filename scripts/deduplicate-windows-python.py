@@ -21,19 +21,18 @@ for codec in (bz2, lzma, zlib):
 asyncio.run(asyncio.sleep(0))
 subprocess.run([sys.executable, '-c', 'import ssl, sqlite3, ctypes, bz2, lzma, zlib'], check=True, timeout=30)
 context = multiprocessing.get_context('spawn')
-queue = context.Queue()
-worker = context.Process(target=queue.put, args=('Mercury worker probe',))
+# The embedded host exits after running the child command. Check a distinct
+# process exit code directly, without depending on a queue feeder at shutdown.
+worker = context.Process(target=sys.exit, args=(3,))
 worker.start()
 try:
-    assert queue.get(timeout=20) == 'Mercury worker probe'
-    worker.join(20)
-    assert worker.exitcode == 0
+    worker.join(30)
+    if worker.exitcode != 3:
+        raise RuntimeError(f"Unexpected worker exit code: {worker.exitcode}")
 finally:
     if worker.is_alive():
         worker.terminate()
         worker.join(10)
-    queue.close()
-    queue.join_thread()
 """
 
 
