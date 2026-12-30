@@ -501,6 +501,19 @@ async fn chat_uses_the_default_only_when_no_preset_was_requested() {
     assert_eq!(calls[0]["messages"][1]["content"], "compare");
 }
 
+#[tokio::test]
+async fn preset_flag_needs_a_whitespace_separated_name() {
+    let f = Fixture::new().await;
+    for invalid in ["/moa --preset", "/moa --presetx q", "/moa --preset=x q"] {
+        let error = chat(f.home.path(), invalid, &f.cancel).await.unwrap_err();
+        assert!(
+            error.to_string().contains("followed by"),
+            "{invalid}: {error:#}"
+        );
+    }
+    assert!(f.calls.lock().unwrap().is_empty());
+}
+
 #[test]
 fn preset_file_size_is_bounded_before_deserialization() {
     let home = tempfile::tempdir().unwrap();
