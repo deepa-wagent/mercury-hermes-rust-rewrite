@@ -6,6 +6,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -51,12 +52,23 @@ def acquire(label, number, ref):
         and run["head_branch"] == ref
     )
     name = "Mercury-" + os_name
-    matches = [
-        a
-        for a in api(f"runs/{number}/artifacts")["artifacts"]
-        if a["name"] == name and not a["expired"]
-    ]
-    assert len(matches) == 1, name + " unavailable"
+    deadline = time.monotonic() + 45 * 60
+    while True:
+        matches = [
+            a
+            for a in api(f"runs/{number}/artifacts")["artifacts"]
+            if a["name"] == name and not a["expired"]
+        ]
+        if matches:
+            assert len(matches) == 1
+            break
+        if (
+            time.monotonic() > deadline
+            or api(f"runs/{number}")["status"] == "completed"
+        ):
+            raise RuntimeError(f"{name} unavailable on the pinned tag run")
+        print(f"Waiting for {name} on tag run {number}", flush=True)
+        time.sleep(45)
     m = matches[0]
     assert m["workflow_run"]["id"] == number and m["workflow_run"]["head_sha"] == commit
     dest = work / label

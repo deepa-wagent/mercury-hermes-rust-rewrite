@@ -36,12 +36,25 @@ client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def env(root):
-    for n in ["home", "tmp", "profile"]:
+    for n in ["home", "tmp", "profile", "home/roaming", "home/local"]:
         (root / n).mkdir(exist_ok=True, parents=True, mode=0o700)
     home = root / "home"
     settings = {
         k: os.environ[k]
-        for k in ("PATH", "WINDIR", "SYSTEMROOT", "COMSPEC", "PATHEXT")
+        for k in (
+            "PATH",
+            "WINDIR",
+            "SYSTEMROOT",
+            "COMSPEC",
+            "PATHEXT",
+            "PROGRAMFILES",
+            "PROGRAMFILES(X86)",
+            "PROGRAMDATA",
+            "SYSTEMDRIVE",
+            "PROCESSOR_ARCHITECTURE",
+            "NUMBER_OF_PROCESSORS",
+            "OS",
+        )
         if k in os.environ
     }
     return dict(
@@ -160,8 +173,13 @@ def gateway(root, package):
                         control(
                             root / "profile", "rust.stop", **identity(root / "profile")
                         )
+                    except (EOFError, BrokenPipeError, json.JSONDecodeError):
+                        # The owner can finish closing its control pipe before responding.
+                        # The exit code below remains mandatory.
+                        proc.wait(timeout=15)
                     except Exception:
-                        proc.kill()
+                        if proc.poll() is None:
+                            proc.kill()
                         raise
                 else:
                     proc.terminate()
