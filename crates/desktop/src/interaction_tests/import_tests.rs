@@ -448,6 +448,120 @@ async fn clearing_the_profile_keeps_the_loaded_history() {
 }
 
 #[tokio::test]
+async fn a_fresh_profile_panel_shows_no_remapping_hint() {
+    if !in_isolated_profile() {
+        return;
+    }
+    let (app, _boot) = Mercury::new();
+    let mut window = Window::from_app(app);
+    window.dispatch(Message::Import(Import::WholeProfile));
+    let labels = element_texts(panel(&window.app));
+    assert!(
+        labels
+            .iter()
+            .all(|label| label != "Review the updated mappings before importing."),
+        "the remapping hint showed before any folder was remapped: {labels:?}"
+    );
+}
+
+#[tokio::test]
+async fn clearing_the_history_source_resets_the_panel() {
+    if !in_isolated_profile() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = source(dir.path());
+    let (app, _boot) = Mercury::new();
+    let mut window = Window::from_app(app);
+    window.dispatch(Message::Import(Import::PathChanged(
+        path.display().to_string(),
+    )));
+    window.dispatch(Message::Import(Import::Load));
+    window.until(|app| !app.imports.busy()).await;
+    assert!(
+        element_texts(panel(&window.app))
+            .iter()
+            .any(|label| label == "First"),
+        "the loaded history is missing: {:?}",
+        element_texts(panel(&window.app))
+    );
+    window.dispatch(Message::Import(Import::Clear));
+    let labels = element_texts(panel(&window.app));
+    assert!(
+        labels.iter().all(|label| label != "First"),
+        "clearing the source kept the loaded history: {labels:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_stale_review_is_flagged_when_opening_an_item() {
+    if !in_isolated_profile() {
+        return;
+    }
+    use crate::imports::profile::Action;
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let _ = source(dir.path());
+    let (app, _boot) = Mercury::new();
+    let mut window = Window::from_app(app);
+    let other_dir = tempfile::tempdir().unwrap();
+    let other = mercury_library::Library::open(other_dir.path()).unwrap();
+    let review =
+        mercury_library::ProfileReview::prepare(&other, dir.path(), &BTreeMap::new()).unwrap();
+    window.dispatch(Message::Import(Import::WholeProfile));
+    window.dispatch(Message::Import(Import::Profile(Action::Reviewed(Ok(Arc::new(
+        review,
+    ))))));
+    window.dispatch(Message::Import(Import::Profile(Action::Open(0))));
+    let labels = element_texts(panel(&window.app));
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "The destination changed. Review the profile again."),
+        "the stale review was not flagged: {labels:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_review_plan_pages_through_the_preview_items() {
+    if !in_isolated_profile() {
+        return;
+    }
+    use crate::imports::profile::Action;
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let _ = source(dir.path());
+    let (app, _boot) = Mercury::new();
+    let mut window = Window::from_app(app);
+    let review = mercury_library::ProfileReview::prepare(
+        window.app.library.as_ref().unwrap(),
+        dir.path(),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    window.dispatch(Message::Import(Import::WholeProfile));
+    window.dispatch(Message::Import(Import::Profile(Action::Reviewed(Ok(Arc::new(
+        review,
+    ))))));
+    let first = element_texts(panel(&window.app));
+    window.dispatch(Message::Import(Import::Profile(Action::Page(1))));
+    let second = element_texts(panel(&window.app));
+    let shown = first
+        .iter()
+        .filter(|label| !second.contains(label))
+        .cloned()
+        .collect::<Vec<_>>();
+    assert!(
+        !shown.is_empty(),
+        "the second page repeats the first page: first={first:?} second={second:?}"
+    );
+}
+
+#[tokio::test]
 async fn choosing_a_profile_folder_sets_it_as_the_source() {
     if !in_isolated_profile() {
         return;
