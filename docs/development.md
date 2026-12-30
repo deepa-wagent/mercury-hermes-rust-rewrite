@@ -244,6 +244,37 @@ Each turn records milliseconds from input submission to acceptance, provider arr
 
 Set `MERCURY_STAGE_TIMINGS=1` for the gateway to print one aggregate `MERCURY_STAGE_TIMINGS` JSON line to stderr when it drains; the harness sets it for its gateway. The line carries a count, total and maximum in microseconds for `admission.hooks`, `admission`, `admission.lock`, `catalog.wait`, `database.wait`, `persistence`, `history.prepare` and `delivery`. Only stage names and durations are kept: prompts, credentials and paths never enter the summary. Disabled, a sample reads no clock and takes no lock.
 
+## Measure Linux terminal relocation size
+
+The Linux x86-64 terminal release package uses GNU relative relocation packing at its final
+link. The Ubuntu 24.04 release lane passes `-C link-arg=-Wl,-z,pack-relative-relocs` only to
+the `mercury-cli` binary. Source builds, development packages, Desktop builds and other
+platforms retain their current link settings.
+
+At `2488265d`, rustc 1.101.0 on the 16-vCPU AMD EPYC Genoa Ubuntu 24.04 VM measured
+100,725,472 bytes before and 94,106,408 bytes after, a 6,619,064-byte reduction. The
+`.rela.dyn` section fell from 6,695,304 to 5,448 bytes, with a 69,872-byte `.relr.dyn`
+section replacing the relative entries. The code and read-only data section sizes did
+not change. Features, panic behavior and the workspace compilation profile stay unchanged.
+
+The [GNU linker option](https://sourceware.org/binutils/docs/ld/Options.html) adds the
+`GLIBC_ABI_DT_RELR` requirement. Both measured executables already require `GLIBC_2.39`,
+and both run under this host's glibc 2.39. This result does not qualify older distributions.
+Keep the option out of default source builds that may target another runtime.
+Both comparison builds link the same system `libopus.so.0`; a portable build with different
+Opus linkage needs its own baseline. Verify version, provider inventory, first response,
+cancellation and package install before adopting it on another target.
+
+The packaging step checks that `readelf -d` reports `RELR` in the copied executable,
+then runs the existing version and provider-inventory smoke tests. In this comparison
+`RELRSZ` was 69,872 bytes. The normal tar packaging path with its seven notices measured
+42,108,362 bytes before and 41,486,149 bytes after. GNU stack permissions remained
+read/write without execution, and GNU RELRO remained present.
+
+Version and provider smoke checks passed, as did five cancellation and follow-up cases.
+Thirty loopback turns completed under concurrent build load. These checks do not
+establish a chat latency improvement.
+
 ## Measure macOS executable contributors
 
 Use [the Mach-O report](../scripts/measure-link-map.py) on a thin arm64 or x86_64 executable. Without a map it reports the SHA-256 digest, file size and file-backed sections. Keep the map private because it contains paths and symbol names. The report excludes these and checks that architecture, section addresses and sizes agree. Only use the map created by the same link. Layout checks cannot prove provenance.
