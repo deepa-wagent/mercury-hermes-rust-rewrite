@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
-    io::{ErrorKind, Write},
+    io::{BufReader, ErrorKind, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -72,7 +72,7 @@ impl Receipt {
                 (proposed, true)
             }
             Err(e) if e.error.kind() == ErrorKind::AlreadyExists => {
-                (serde_json::from_reader(File::open(path)?)?, false)
+                (serde_json::from_reader(BufReader::new(File::open(path)?))?, false)
             }
             Err(e) => return Err(e.error.into()),
         };
@@ -114,10 +114,53 @@ impl Receipt {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e.into()),
         };
-        Ok(Some(serde_json::from_reader(file)?))
+        Self::decode_result(file).map(Some)
+    }
+
+    fn decode_result(input: impl Read) -> Result<Value> {
+        Ok(serde_json::from_reader(BufReader::new(input))?)
     }
 
     pub fn unknown(&self) -> Value {
         json!({"session_id":self.id,"status":"unknown","error":"Previous launch has no confirmed outcome. Inspect its effects before starting another command."})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn process_receipt_decodes_output_in_blocks() -> Result<()> {
+        struct Counted<'a>(&'a [u8], usize);
+        impl Read for Counted<'_> {
+            fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
+                self.1 += 1;
+                self.0.read(bytes)
+            }
+        }
+
+        let result = json!({"output": "界\n".repeat(16_384), "exit_code": 0});
+        let data = serde_json::to_vec(&result)?;
+        let mut input = Counted(&data, 0);
+        assert_eq!(Receipt::decode_result(&mut input)?, result);
+        assert!(input.1 <= data.len().div_ceil(4096) + 1);
+        Ok(())
+    }
+
+    #[test]
+    fn rereading_a_receipt_distinguishes_missing_replaced_and_damaged_results() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let receipt = Receipt::for_id(root.path(), "proc_0123456789abcdef01234567")?;
+        assert_eq!(receipt.read()?, None);
+        fs::create_dir(root.path().join("process-results"))?;
+        for value in [json!({"status":"running"}), json!({"status":"completed","output":"done"})] {
+            receipt.save(&value)?;
+            assert_eq!(receipt.read()?, Some(value));
+        }
+        fs::write(&receipt.path, b"{} false")?;
+        assert!(receipt.read().is_err());
+        assert_eq!(fs::read(&receipt.path)?, b"{} false");
+        Ok(())
     }
 }
