@@ -29,10 +29,23 @@ def package_features(text):
 
 
 def validate_packaged_reference():
-    expected = sorted(VARIANTS["packaged"][1])
-    for name in ("package-linux.sh", "package-macos.sh", "package-windows.ps1"):
-        if package_features((Path("scripts") / name).read_text()) != expected:
-            raise ValueError(f"Packaging features changed in {name}; update the reference and align matched capabilities")
+    names = ("package-linux.sh", "package-macos.sh", "package-windows.ps1")
+    selections = [package_features((Path("scripts") / name).read_text()) for name in names]
+    return aligned_variants(selections)
+
+
+def aligned_variants(selections):
+    features = selections[0]
+    if any(other != features for other in selections[1:]):
+        raise ValueError("Platform packaging features differ; compare one equivalent selection")
+    if features == ["embedded-herdr"]:
+        return VARIANTS
+    if features == ["embedded-herdr", "openai-server"]:
+        # The headless launcher must never select a Desktop feature.
+        return {key: (binary, flags + ["mercury-gateway/openai-server" if key == "matched-headless"
+                                      else "openai-server"])
+                for key, (binary, flags) in VARIANTS.items()}
+    raise ValueError("Packaging features changed; update the reference and align matched capabilities")
 
 
 def output(command):
@@ -117,7 +130,7 @@ def measure_artifacts(manifest, receipts):
 
 
 def compare(target, profile, offline=False, manifest=None):
-    validate_packaged_reference()
+    variants = validate_packaged_reference()
     rustc = output(["rustc", "-Vv"])
     identity = {
         "revision": output(["git", "rev-parse", "HEAD"]),
@@ -128,7 +141,7 @@ def compare(target, profile, offline=False, manifest=None):
                         if key in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS") or key.startswith("CARGO_PROFILE_")},
     }
     graphs, receipts, commands = {}, {}, {}
-    for variant, (binary, features) in VARIANTS.items():
+    for variant, (binary, features) in variants.items():
         selection = ["--locked", "-p", PACKAGE, "--no-default-features", "--features", ",".join(features), "--target", target]
         tree = ["cargo", "tree", *selection, "--edges", "normal,build", "--prefix", "none", "--format", "{p}|{f}"]
         if offline:
