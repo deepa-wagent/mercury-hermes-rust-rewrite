@@ -382,7 +382,7 @@ async fn a_reviewed_profile_report_pages_and_labels_every_item() {
             },
         )],
         routines: vec![(item("routine one"), "routine-1".to_owned())],
-        pending: (0..29)
+        pending: (0..28)
             .map(|index| item(&format!("pending {index}")))
             .collect(),
     };
@@ -395,15 +395,19 @@ async fn a_reviewed_profile_report_pages_and_labels_every_item() {
         "the first pending detail is missing: {labels:?}"
     );
     assert!(
+        labels.iter().any(|label| label.contains("routine one"))
+            && labels.iter().any(|label| label == "routine-1"),
+        "the routine detail is missing: {labels:?}"
+    );
+    assert!(
         labels.iter().any(|label| label == "1 / 2"),
         "the second page navigation is missing: {labels:?}"
     );
     window.dispatch(Message::Import(Import::Profile(Action::Page(1))));
     let labels = element_texts(panel(&window.app));
     assert!(
-        labels.iter().any(|label| label.contains("routine one"))
-            && labels.iter().any(|label| label == "routine-1"),
-        "the routine detail is missing: {labels:?}"
+        labels.iter().any(|label| label == "Imported chat"),
+        "the conversation detail is missing: {labels:?}"
     );
     assert!(
         labels.iter().any(|label| label == "2 / 2"),
