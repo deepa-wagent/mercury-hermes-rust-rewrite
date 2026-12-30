@@ -28,6 +28,7 @@ impl ProfileReview {
             !source.starts_with(&destination) && !destination.starts_with(&source),
             "Choose separate, non-overlapping source and destination profiles"
         );
+        crate::profiles::ensure_separate_databases(&source, &destination)?;
         let stamps = profile_stamps(&source)?;
         let preview = preview_upstream_profile(&source)?;
         ensure!(
@@ -117,6 +118,22 @@ impl ProfileReview {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_review_refuses_a_database_alias_even_in_separate_folders() {
+        let fixture = super::super::tests::profile();
+        let temp = tempfile::tempdir().unwrap();
+        let library = Library::open(temp.path().join("destination")).unwrap();
+        let review = ProfileReview::prepare(&library, &fixture.root, &BTreeMap::new()).unwrap();
+        let alias = library.root().join("mercury.db-journal");
+        std::fs::hard_link(fixture.root.join("state.db"), &alias).unwrap();
+        let error = library.import_upstream_profile(&fixture.root, review.preview()).err().expect("database alias");
+        assert!(error.to_string().contains("databases must be separate"));
+        let error = review.apply(&library).err().expect("database alias");
+        assert!(error.to_string().contains("databases must be separate"));
+        assert!(ProfileReview::prepare(&library, &fixture.root, &BTreeMap::new()).is_err());
+        std::fs::remove_file(alias).unwrap();
+    }
 
     #[test]
     fn a_review_rejects_changed_source_and_destination_before_writing() {

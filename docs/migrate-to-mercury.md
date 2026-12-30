@@ -21,7 +21,7 @@ Mercury can copy one chat, a set of search results or every conversation in a He
 
 Use **Import sessions** in a local Desktop profile. For history alone, stay on the session picker and choose a `state.db` file. For projects, supported attachments, notes and skills, choose **Bring a whole profile…**. Older builds with only the history picker can still copy conversations.
 
-1. Finish active turns and keep a backup of the destination. Choose the Hermes profile folder containing `state.db` or `config.yaml`. You can paste its path and press Enter to review.
+1. Finish active turns and back up the destination. Close Hermes and other writers to both profiles. Keep both folders unchanged until the copy finishes. Choose the Hermes profile folder containing `state.db` or `config.yaml`. You can paste its path and press Enter to review.
 2. Check the source and destination paths, skipped files and sign-ins. Review every page. For a missing project folder, choose a replacement workspace and select **Review profile** again. Without a replacement, the affected chat can be imported without a project.
 3. **Cancel** returns to the history picker without applying the plan. Choose **Import reviewed profile** to copy. After completion, open an imported chat and check the project, files and history. Review skills before accepting them, check paused routines and reconnect accounts separately.
 
