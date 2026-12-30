@@ -17,6 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from packages import Packages
+from terminal import Terminal
 from websockets.sync.client import connect
 
 BASE = Path(__file__).resolve().parent
@@ -486,12 +487,14 @@ def replay(packages, root):
     saved = digest(profile)
     assert digest(backup) == saved
     candidate = packages.activate("candidate")
+    terminal = Terminal(packages.work, root, env(root))
     print("Candidate", call(root, candidate, "--version").strip())
     with gateway(root, candidate) as (req, _, __, port):
         single_owner(root, candidate)
         check_saved(root, req, port, proof)
         assert "Before upgrade" in json.dumps(history(req, session))
         assert turn(req, "After upgrade", session) == session
+        terminal.test_chat("candidate", session)
         new = attached(root, req, port)
         cancel(req)
     check_imports(root, candidate)
@@ -507,12 +510,14 @@ def replay(packages, root):
         check_saved(root, req, port, new)
         assert "After upgrade" in json.dumps(history(req, session))
     print("PASS candidate usable after interrupted staging")
+    terminal.update()
     later = packages.activate("later")
     with gateway(root, later) as (req, _, __, port):
         single_owner(root, later)
         check_saved(root, req, port, proof)
         check_saved(root, req, port, new)
         import_history(req)
+        terminal.test_chat("later", session)
         assert turn(req, "After second update", session) == session
     with gateway(root, later) as (req, _, __, port):
         assert "After second update" in json.dumps(history(req, session))

@@ -176,7 +176,19 @@ mod audit {
             let root = linux_install_root(&args[2]).expect("standalone Linux bundle");
             assert!(linux_install_root(std::path::Path::new("/usr/bin/mercury")).is_none());
             assert!(is_shared_linux_prefix(std::path::Path::new("/usr")));
-            println!("PASS system-managed Linux prefix excluded from replacement");
+            assert!(!open_installer(&target, &verified).unwrap());
+            let capture = dest.join("handoff");
+            for _ in 0..100 {
+                if capture.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            assert_eq!(
+                fs::read_to_string(capture).unwrap().trim(),
+                dest.to_str().unwrap()
+            );
+            println!("PASS managed prefix excluded and download folder handed to xdg-open");
             let incomplete = dest.join("incomplete.tar.gz");
             fs::write(&incomplete, package).unwrap();
             assert!(apply_linux_archive(&fs::File::open(incomplete).unwrap(), &root).is_err());

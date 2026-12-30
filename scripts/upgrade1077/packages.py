@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import zipfile
 from pathlib import Path
 
 
@@ -80,6 +81,12 @@ class Packages:
         local = self.root / "stage"
         local.mkdir()
         payload = self.work / "later" / self.name
+        if sys.platform == "linux":
+            capture = local / "xdg-open"
+            capture.write_text(
+                '#!/bin/sh\nset -eu\nprintf "%s" "$1" > "$1/handoff.tmp"\nmv "$1/handoff.tmp" "$1/handoff"\n'
+            )
+            capture.chmod(0o700)
         run(
             tool,
             payload,
@@ -88,6 +95,7 @@ class Packages:
             env=dict(
                 os.environ,
                 HOME=str(self.root / "home"),
+                PATH=str(local) + os.pathsep + os.environ["PATH"],
                 XDG_DATA_HOME=str(self.root / "home/local"),
                 NO_PROXY="127.0.0.1,localhost",
             ),
@@ -162,6 +170,27 @@ class Packages:
             assert digest == self.hashes["stable"]
         if label == "candidate":
             assert digest != self.hashes["stable"]
+        if label in ("candidate", "later"):
+            self.compare(label, digest)
         self.hashes[label] = digest
         print("Activated", label, "SHA256", digest)
         return self.bin
+
+    def compare(self, label, digest):
+        if sys.platform == "linux":
+            target = self.root / ("debian-" + label)
+            run("dpkg-deb", "-x", self.work / label / "Mercury-linux-amd64.deb", target)
+            assert sha(target / "opt/mercury/bin/mercury") == digest
+            assert os.readlink(target / "usr/bin/mercury") == "/opt/mercury/bin/mercury"
+        else:
+            filename, item = (
+                ("Mercury-macOS.zip", "Mercury.app/Contents/MacOS/mercury")
+                if sys.platform == "darwin"
+                else ("Mercury-windows-AMD64.zip", "Mercury/Mercury.exe")
+            )
+            with (
+                zipfile.ZipFile(self.work / label / filename) as archive,
+                archive.open(item) as f,
+            ):
+                assert hashlib.file_digest(f, "sha256").hexdigest() == digest
+        print("PASS packaged executable matches alternate distribution", label)

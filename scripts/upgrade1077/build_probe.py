@@ -26,7 +26,7 @@ def take(a, b):
             take("async fn download(", "fn install(app:"),
             take(
                 '#[cfg(any(target_os = "linux", test))]\nfn is_shared_linux_prefix',
-                '#[cfg(target_os = "linux")]\nfn spawn_linux_relaunch',
+                "fn start_download(app:",
             ),
         ]
     )
