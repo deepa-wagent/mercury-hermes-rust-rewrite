@@ -27,6 +27,7 @@ def layout(binary):
     """Read a single little-endian 64-bit executable. Never count virtual zero-fill."""
     length = binary.stat().st_size
     sections = {}
+    file_ranges = []
     with binary.open("rb") as source:
         magic, cpu, _, kind, count, size, _, _ = struct.unpack("<8I", source.read(32))
         arch = {0x0100000C: "arm64", 0x01000007: "x86_64"}.get(cpu)
@@ -50,11 +51,18 @@ def layout(binary):
                         raise ValueError("Invalid section layout")
                     if span:
                         sections[key] = (address, span, backed)
+                        if backed:
+                            file_ranges.append((offset, offset + span))
             source.seek(start + width)
         if source.tell() != size + 32:
             raise ValueError("Incomplete load commands")
     if "__TEXT/__text" not in sections:
         raise ValueError("Missing executable code")
+    virtual_ranges = [(address, address + span) for address, span, _ in sections.values()]
+    for ranges in (file_ranges, virtual_ranges):
+        ranges.sort()
+        if any(end > start for (_, end), (start, _) in zip(ranges, ranges[1:])):
+            raise ValueError("Overlapping executable sections")
     return arch, sections
 
 

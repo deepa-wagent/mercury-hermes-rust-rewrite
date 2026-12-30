@@ -51,6 +51,16 @@ class LinkMapTests(unittest.TestCase):
         self.link_map = self.binary.with_suffix(".map")
         self.link_map.write_text(MAP)
 
+    def test_rejects_overlapping_file_and_virtual_sections(self):
+        for field, value, fmt in [(64, 0, "I"), (32, 4096, "Q")]:
+            data = bytearray(executable())
+            # Make the second section file-backed at the same offset or
+            # move its virtual address onto __text, retaining zero-fill.
+            struct.pack_into("<" + fmt, data, 32 + 152 + 72 + field, value)
+            self.binary.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "Overlapping"):
+                measurement.measure(self.binary)
+
     def test_attributes_separate_archives_and_preserves_unassigned_bytes(self):
         report = measurement.measure(self.binary, self.link_map)
         self.assertEqual([(r["object_group"], r["bytes"]) for r in report["contributors"]],
