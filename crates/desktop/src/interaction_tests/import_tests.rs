@@ -416,12 +416,19 @@ async fn a_reviewed_profile_report_pages_and_labels_every_item() {
 }
 
 #[tokio::test]
-async fn clearing_the_profile_returns_to_history_import() {
+async fn clearing_the_profile_keeps_the_loaded_history() {
     if !in_isolated_profile() {
         return;
     }
+    let dir = tempfile::tempdir().unwrap();
+    let path = source(dir.path());
     let (app, _boot) = Mercury::new();
     let mut window = Window::from_app(app);
+    window.dispatch(Message::Import(Import::PathChanged(
+        path.display().to_string(),
+    )));
+    window.dispatch(Message::Import(Import::Load));
+    window.until(|app| !app.imports.busy()).await;
     window.dispatch(Message::Import(Import::WholeProfile));
     assert!(
         element_texts(panel(&window.app))
@@ -430,6 +437,35 @@ async fn clearing_the_profile_returns_to_history_import() {
     );
     window.dispatch(Message::Import(Import::Clear));
     let labels = element_texts(panel(&window.app));
-    assert!(labels.iter().all(|label| label != "Choose profile…"));
-    assert!(labels.iter().any(|label| label == "Bring a whole profile…"));
+    assert!(
+        labels.iter().all(|label| label != "Choose profile…"),
+        "the profile panel stayed open: {labels:?}"
+    );
+    assert!(
+        labels.iter().any(|label| label == "First"),
+        "closing the profile dropped the loaded history: {labels:?}"
+    );
+}
+
+#[tokio::test]
+async fn choosing_a_profile_folder_sets_it_as_the_source() {
+    if !in_isolated_profile() {
+        return;
+    }
+    use crate::imports::profile::Action;
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("upstream-profile");
+    std::fs::create_dir(&profile).unwrap();
+    let (app, _boot) = Mercury::new();
+    let mut window = Window::from_app(app);
+    window.dispatch(Message::Import(Import::WholeProfile));
+    window.dispatch(Message::Import(Import::Profile(Action::Chosen(
+        None,
+        Ok(Some(profile.clone())),
+    ))));
+    // The chosen folder fills the source field, which enables the review button.
+    assert!(
+        !click_label(panel(&window.app), "Review profile").is_empty(),
+        "the chosen source folder did not enable the review"
+    );
 }

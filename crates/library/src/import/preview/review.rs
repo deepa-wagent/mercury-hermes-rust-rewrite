@@ -38,9 +38,6 @@ impl ProfileReview {
         let missing: BTreeSet<_> = preview
             .items
             .iter()
-            .filter(|item| {
-                item.kind == PreviewKind::Conversation && item.disposition != Disposition::Skip
-            })
             .filter_map(|item| item.workspace.as_ref())
             .filter(|path| !path.is_dir())
             .cloned()
