@@ -203,3 +203,85 @@ async fn explicit_composer_import_uses_the_local_library_without_a_provider() {
     assert!(window.app.composer.text().trim().is_empty());
     assert!(window.app.history.turns.is_empty() && !window.app.running);
 }
+
+#[tokio::test]
+async fn whole_profile_requires_review_after_edits_and_retries_without_duplicates() {
+    use crate::imports::profile::Action;
+    if !in_isolated_profile() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = source(dir.path());
+    let root = path.parent().unwrap();
+    let missing = root.join("missing");
+    let replacement = root.join("local-workspace");
+    std::fs::create_dir(&replacement).unwrap();
+    {
+        let db = mercury_engine::db::open(dir.path()).unwrap();
+        db.execute("ATTACH DATABASE ?1 AS fixture", [path.to_str().unwrap()]).unwrap();
+        db.execute_batch("ALTER TABLE fixture.sessions ADD COLUMN cwd TEXT").unwrap();
+        db.execute("UPDATE fixture.sessions SET cwd = ?1 WHERE id = 'a'", [missing.to_str().unwrap()]).unwrap();
+    }
+    let (app, _boot) = Mercury::new();
+    let mut window = Window::from_app(app);
+    let click = |window: &mut Window, label: &str| {
+        let messages = click_label(panel(&window.app), label);
+        assert_eq!(messages.len(), 1, "{label}");
+        for message in messages {
+            window.dispatch(message);
+        }
+    };
+    for cancel in [true, false] {
+        click(&mut window, "Bring a whole profile…");
+        window.dispatch(Message::Import(Import::Profile(Action::Source(root.display().to_string()))));
+        click(&mut window, "Review profile");
+        assert!(window.app.imports.busy());
+        window.until(|app| !app.imports.busy()).await;
+        assert!(window.app.sessions.is_empty());
+        if cancel {
+            click(&mut window, "Cancel");
+            assert!(window.app.sessions.is_empty());
+        }
+    }
+    assert!(!click_label(panel(&window.app), "Choose a replacement workspace").is_empty());
+    // Complete the folder choice without opening the platform dialog.
+    window.dispatch(Message::Import(Import::Profile(Action::Chosen(
+        Some(missing.clone()), Ok(Some(replacement.clone())),
+    ))));
+    assert!(!element_texts(panel(&window.app)).iter().any(|s| s == "Import reviewed profile"));
+    click(&mut window, "Review profile");
+    window.until(|app| !app.imports.busy()).await;
+    window.app.running = true;
+    assert!(click_label(panel(&window.app), "Import reviewed profile").is_empty());
+    window.app.running = false;
+    std::fs::write(root.join("SOUL.md"), "Written after review").unwrap();
+    click(&mut window, "Import reviewed profile");
+    window.until(|app| !app.imports.busy()).await;
+    assert!(window.app.sessions.is_empty());
+    click(&mut window, "Review profile");
+    window.until(|app| !app.imports.busy()).await;
+    click(&mut window, "Resume reviewed import");
+    window.until(|app| !app.imports.busy()).await;
+    let library = window.app.library.as_ref().unwrap().clone();
+    let copied = || library.sessions(None).unwrap().into_iter().filter(|s| {
+        matches!(s.source, mercury_library::SessionSource::Upstream { .. })
+    }).collect::<Vec<_>>();
+    let first = copied();
+    assert_eq!(first.len(), 2);
+    let chat = first.iter().find(|s| s.title == "First").unwrap();
+    assert_eq!(library.workspace_for_session(&chat.id).unwrap(), Some(replacement.canonicalize().unwrap()));
+    assert!(element_texts(panel(&window.app)).iter().any(|s| s == "Profile import complete"));
+    click(&mut window, "Review profile");
+    window.until(|app| !app.imports.busy()).await;
+    click(&mut window, "Import reviewed profile");
+    window.until(|app| !app.imports.busy()).await;
+    let again = copied();
+    assert_eq!(again.len(), first.len());
+    assert!(first.iter().all(|before| again.iter().any(|after| after.id == before.id)));
+    assert!(path.is_file());
+    click(&mut window, "Open imported chat");
+    window.until(|app| app.current.as_ref().is_some_and(|s| first.iter().any(|c| c.id == s.id))).await;
+    let opened = window.app.current.as_ref().unwrap();
+    let (history, _) = mercury_engine::read_conversation(&opened.directory).unwrap();
+    assert!(!history.turns.is_empty());
+}
