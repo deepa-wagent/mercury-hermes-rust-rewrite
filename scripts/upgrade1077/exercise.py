@@ -512,6 +512,9 @@ def replay(packages, root):
     print("PASS candidate usable after interrupted staging")
     terminal.update()
     later = packages.activate("later")
+    version = call(root, later, "--version").strip()
+    print("Rehearsal package", version)
+    assert ("0.6.0-main.2966" if sys.platform == "linux" else "0.6.1") in version
     with gateway(root, later) as (req, _, __, port):
         single_owner(root, later)
         check_saved(root, req, port, proof)

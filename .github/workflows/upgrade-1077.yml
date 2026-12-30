@@ -12,20 +12,175 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [macos-15, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 24
+    timeout-minutes: 120
+    env:
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '0'
+      MERCURY_BUILD: '0'
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+          no-cache: true # a cache written by a pull request must not reach a release build
+      - name: Check WhatsApp bridge staging policy
+        run: python scripts/test_stage_whatsapp_bridge.py
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.16.0
+          use-cache: false # a cache written elsewhere must not reach a release build
+      - run: rustup update stable
+      - name: Keep Windows Cargo checkout paths short
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"CARGO_HOME=$env:RUNNER_TEMP\c" >> $env:GITHUB_ENV'
+      - if: runner.os != 'Windows'
+        run: scripts/python-runtime.sh >> "$GITHUB_ENV"
+      - if: runner.os == 'Windows'
+        run: |
+          $python = ./scripts/python-runtime.ps1
+          "PYO3_PYTHON=$python" >> $env:GITHUB_ENV
+          Split-Path $python >> $env:GITHUB_PATH
+      - name: Prepare a private test package on the runner
+        run: python scripts/upgrade1077/prepare_stage.py
+      - name: Fetch Herdr Zig dependencies
+        shell: bash
+        timeout-minutes: 13
+        run: |
+          # Use the Ghostty checkout and package hashes selected by Cargo.lock.
+          rust_host=$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')
+          ghostty_dir=$(
+            cargo metadata --locked --format-version 1 --filter-platform "$rust_host" \
+              --features mercury-cliproxyapi-launcher/embedded-herdr |
+            python -c '
+          import json
+          from pathlib import Path
+          import sys
+
+          (crate,) = (package for package in json.load(sys.stdin)["packages"] if package["name"] == "ghostty-vt")
+          ghostty = Path(crate["manifest_path"]).parents[2] / "vendor" / "ghostty"
+          print(ghostty.as_posix(), end="")
+          '
+          )
+          cd "$ghostty_dir"
+
+          # Zig reuses the verified non-lazy dependencies in this checkout's zig-pkg directory.
+          python - "$RUNNER_TEMP/zig-prefetch" "$GITHUB_WORKSPACE/vendor/herdr-translate-c" <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import time
+
+          def cache_archive(archive, expected_hash):
+              package_hash = subprocess.check_output(
+                  ["zig", "fetch", str(archive)], timeout=30, text=True,
+              ).strip()
+              if package_hash != expected_hash:
+                  sys.exit(f"{archive.name} does not match the pinned Zig package hash.")
+
+          translate_c = Path("pkg/translate-c/build.zig.zon")
+          manifest = translate_c.read_text(encoding="utf-8") if translate_c.is_file() else ""
+          pin = re.search(
+              r'\.url\s*=\s*"https://codeberg\.org/vancluever/translate-c/archive/([0-9a-f]{40})\.tar\.gz",'
+              r'\s*\.hash\s*=\s*"([^"]+)"',
+              manifest,
+          )
+          if pin:
+              snapshot = Path(sys.argv[2]) / f"{pin[1]}.tar.gz"
+              if snapshot.is_file():
+                  cache_archive(snapshot, pin[2])
+                  print(f"Verified bundled translate-c source at {pin[1]}.", flush=True)
+              else:
+                  # A new upstream pin can still use the original Git and archive sources.
+                  git_url = f"git+https://codeberg.org/vancluever/translate-c.git#{pin[1]}"
+                  try:
+                      subprocess.run(["zig", "fetch", git_url], check=False, timeout=30)
+                  except subprocess.TimeoutExpired:
+                      print("Herdr translate-c Git fetch timed out. Continuing with the archive fetch.", flush=True)
+
+          # The library build reaches Wuffs' lazy dependencies after --fetch=needed exits.
+          # Use the Windows HTTPS client for these archives and verify Zig's pinned hashes.
+          if sys.platform == "win32":
+              wuffs = Path("pkg/wuffs/build.zig.zon")
+              manifest = wuffs.read_text(encoding="utf-8") if wuffs.is_file() else ""
+              packages = re.findall(
+                  r'\.url\s*=\s*"(https://[^"]+\.tar\.gz)",\s*\.hash\s*=\s*"([^"]+)"', manifest,
+              )
+              for index, (url, expected_hash) in enumerate(packages):
+                  archive = Path(sys.argv[1]).parent / f"ghostty-wuffs-{index}.tar.gz"
+                  subprocess.run(
+                      ["curl.exe", "--fail", "--silent", "--show-error", "--location",
+                       "--proto", "=https", "--retry", "3", "--retry-all-errors",
+                       "--max-time", "25", "--retry-max-time", "50", "--output", str(archive), url],
+                      check=True, timeout=65,
+                  )
+                  cache_archive(archive, expected_hash)
+              if packages:
+                  print(f"Verified {len(packages)} pinned Ghostty Wuffs archives.", flush=True)
+
+          fetch = ["zig", "build", "--fetch=needed", "--cache-dir", sys.argv[1]]
+          # Five attempts and 150 seconds of backoff must fit inside the step timeout.
+          attempt_timeout = 75
+          for attempt in range(1, 6):
+              try:
+                  if subprocess.run(fetch, timeout=attempt_timeout).returncode == 0:
+                      sys.exit(0)
+              except subprocess.TimeoutExpired:
+                  print(f"Herdr Zig dependency fetch attempt {attempt} timed out after {attempt_timeout} seconds.", flush=True)
+              if attempt < 5:
+                  delay = 10 * 2 ** (attempt - 1)
+                  print(f"Retrying Herdr Zig dependency fetch in {delay} seconds.", flush=True)
+                  time.sleep(delay)
+          print("::error::Herdr Zig dependency fetch failed after five attempts.", flush=True)
+          sys.exit(1)
+          PY
+      # Signing is optional: without these secrets (forks, pull requests) packages are unsigned.
+      - if: runner.os == 'Windows'
+        run: ./scripts/package-windows.ps1
+      - if: runner.os == 'macOS'
+        run: scripts/package-macos.sh && ditto -c -k --sequesterRsrc --keepParent dist/Mercury.app dist/Mercury-macOS.zip
+      - name: Package and smoke-test the native terminal
+        shell: bash
+        env:
+          TERMINAL_PROFILE: ${{ github.event_name == 'pull_request' && 'dev' || 'release' }}
+        run: |
+          set -euo pipefail
+          case "$(rustc --print host-tuple)" in
+            x86_64-unknown-linux-gnu) platform=Linux-x86_64; suffix= ;;
+            aarch64-apple-darwin) platform=Darwin-arm64; suffix= ;;
+            x86_64-pc-windows-msvc) platform=Windows-x86_64; suffix=.exe ;;
+            *) echo "::error::Unsupported terminal build host"; exit 1 ;;
+          esac
+          cargo build --locked --profile "$TERMINAL_PROFILE" -p mercury-cli
+          out=release
+          if [[ "$TERMINAL_PROFILE" == dev ]]; then out=debug; fi
+          bin="mercury-cli$suffix"
+          folder=$(mktemp -d)
+          cp "${CARGO_TARGET_DIR:-target}/$out/$bin" "$folder/$bin"
+          "$folder/$bin" --version
+          "$folder/$bin" providers > "$folder/providers.txt"
+          grep -q openrouter "$folder/providers.txt"
+          python scripts/reliquary-notices.py stage "$folder/Notices" "$folder/$bin"
+          mkdir -p dist
+          package="Mercury-cli-$platform.tar.gz"
+          bootstrap="mercury-install-$platform$suffix"
+          rustc --edition 2024 -D warnings -C opt-level=s -C strip=symbols crates/terminal/bootstrap.rs -o "dist/$bootstrap"
+          tar -czf "dist/$package" -C "$folder" "$bin" Notices
+          cd dist
+          for asset in "$package" "$bootstrap"; do
+            if command -v sha256sum >/dev/null; then
+              sha256sum "$asset" > "$asset.sha256"
+            else
+              shasum -a 256 "$asset" > "$asset.sha256"
+            fi
+          done
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - if: runner.os == 'Linux'
-        run: >-
-          scripts/ci-apt-install.sh libwebkit2gtk-4.1-0 libgtk-3-0t64
-          libasound2t64 libxdo3 libdbus-1-3 libxkbcommon-x11-0
       - run: >-
           python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps websockets==17.4
       - name: Verify artifacts, rehearse both upgrades and restore the backup

@@ -74,7 +74,8 @@ class Terminal:
             self.exe
         )
         assert (self.receipt.parent / "Reliquary-NOTICE").is_file()
-        assert "0.6.0" in self.launch(label, self.exe, "--version")
+        expected = "0.6.1" if label == "later" and sys.platform != "linux" else "0.6.0"
+        assert expected in self.launch(label, self.exe, "--version")
         assert "openrouter" in self.launch(label, self.exe, "providers")
         print("Terminal receipt", label, package, binary)
 
