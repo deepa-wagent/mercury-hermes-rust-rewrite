@@ -446,6 +446,21 @@ fn plugin_command(app: &Mercury, word: &str) -> bool {
         || word == "/cpa" || word == "/identity" && app.profile_settings.saved.memory_ego_enabled
 }
 
+#[tokio::test]
+async fn plugin_command_matches_the_catalog_name_exactly() {
+    crate::interaction_tests::isolated_ui_test(|| {
+        let (mut app, _) = Mercury::new();
+        app.slash.catalog.push(Item { name: "/glow".into(), description: "glow".into(), group: "Plugin" });
+        app.composer = text_editor::Content::with_text("/glowing");
+        let _ = run_with_origin(&mut app, "/glowing", true).unwrap();
+        assert_eq!(app.composer.text(), "/glowing", "a near-miss catalog name stays an ordinary command");
+        assert!(app.banner.take().unwrap().error);
+        app.composer = text_editor::Content::with_text("/glow notes");
+        let _ = run_with_origin(&mut app, "/glow notes", true).unwrap();
+        assert!(app.composer.text().is_empty(), "a catalog word dispatches to its plugin");
+    });
+}
+
 #[test]
 fn slash_reasoning_persistent_needs_a_direct_codex_astra_route() {
     use mercury_engine::{ProviderKind, models::Model};

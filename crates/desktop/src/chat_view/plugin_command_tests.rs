@@ -103,5 +103,14 @@ fn moa_command_from_the_composer_falls_through_to_the_prompt() {
             crate::slash::run_with_origin(&mut app, "/moa research this", true).is_none(),
             "the composer submits /moa as a prompt on a local connection"
         );
+        assert!(
+            crate::slash::run_with_origin(&mut app, "/moa research this", false).is_some(),
+            "outside the composer /moa stays a slash command"
+        );
+        app.connections.config.mode = crate::connections::Mode::Remote;
+        assert!(
+            crate::slash::run_with_origin(&mut app, "/moa research this", true).is_some(),
+            "/moa only passes through on a local connection"
+        );
     });
 }
