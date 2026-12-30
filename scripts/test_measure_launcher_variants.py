@@ -12,6 +12,12 @@ spec.loader.exec_module(measure)
 
 
 class LauncherVariants(unittest.TestCase):
+    def test_packaging_feature_parser_accepts_multiple_values(self):
+        command = ('cargo build --locked -p mercury-cliproxyapi-launcher '
+                   '--features "embedded-herdr,openai-server" --bin mercury-cliproxyapi-desktop')
+        self.assertEqual(measure.package_features(command), ["embedded-herdr", "openai-server"])
+        measure.validate_packaged_reference()
+
     def test_graph_features_and_package_differences(self):
         graph = measure.parse_graph("app v1.0 (/checkout)|default\ndep v2.0|a,b\ndep v2.0|a,b (*)")
         self.assertEqual(graph, {"app v1.0": ["default"], "dep v2.0": ["a", "b"]})

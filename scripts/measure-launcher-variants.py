@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -17,6 +18,21 @@ VARIANTS = {
 }
 MATCHED = ("matched-terminal", "matched-desktop", "matched-headless")
 GATEWAY_CRATES = ("mercury-gateway", "mercury-gateway-core")
+
+
+def package_features(text):
+    for line in text.splitlines():
+        if "cargo build" in line and PACKAGE in line and "mercury-cliproxyapi-desktop" in line:
+            words = shlex.split(line)
+            return sorted(filter(None, words[words.index("--features") + 1].split(",")))
+    raise ValueError("Could not find the packaged Desktop feature selection")
+
+
+def validate_packaged_reference():
+    expected = sorted(VARIANTS["packaged"][1])
+    for name in ("package-linux.sh", "package-macos.sh", "package-windows.ps1"):
+        if package_features((Path("scripts") / name).read_text()) != expected:
+            raise ValueError(f"Packaging features changed in {name}; update the reference and align matched capabilities")
 
 
 def output(command):
@@ -101,6 +117,7 @@ def measure_artifacts(manifest, receipts):
 
 
 def compare(target, profile, offline=False, manifest=None):
+    validate_packaged_reference()
     rustc = output(["rustc", "-Vv"])
     identity = {
         "revision": output(["git", "rev-parse", "HEAD"]),
