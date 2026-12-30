@@ -285,3 +285,94 @@ async fn whole_profile_requires_review_after_edits_and_retries_without_duplicate
     let (history, _) = mercury_engine::read_conversation(&opened.directory).unwrap();
     assert!(!history.turns.is_empty());
 }
+
+#[tokio::test]
+async fn remapped_workspaces_prompt_a_fresh_review() {
+    if !in_isolated_profile() {
+        return;
+    }
+    use crate::imports::profile::Action;
+    let (app, _boot) = Mercury::new();
+    let mut window = Window::from_app(app);
+    window.dispatch(Message::Import(Import::WholeProfile));
+    window.dispatch(Message::Import(Import::Profile(Action::Chosen(
+        Some(PathBuf::from("missing-workspace")),
+        Ok(Some(PathBuf::from("replacement-workspace"))),
+    ))));
+    let labels = element_texts(panel(&window.app));
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Review the updated mappings before importing."),
+        "the remapping hint is missing: {labels:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_reviewed_profile_report_pages_and_labels_every_item() {
+    if !in_isolated_profile() {
+        return;
+    }
+    use crate::imports::profile::Action;
+    use mercury_library::{Disposition, PreviewItem, PreviewKind, ProfileImportReport};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let _ = source(dir.path());
+    let (app, _boot) = Mercury::new();
+    let mut window = Window::from_app(app);
+    let review = mercury_library::ProfileReview::prepare(
+        window.app.library.as_ref().unwrap(),
+        dir.path(),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    window.dispatch(Message::Import(Import::WholeProfile));
+    window.dispatch(Message::Import(Import::Profile(Action::Reviewed(Ok(Arc::new(
+        review,
+    ))))));
+    let item = |label: &str| PreviewItem {
+        kind: PreviewKind::Attachment,
+        origin: format!("upstream:attachment:{label}"),
+        label: label.to_owned(),
+        disposition: Disposition::Preserve,
+        destination: None,
+        reason: "kept for review".to_owned(),
+        folders: Vec::new(),
+        workspace: None,
+    };
+    let report = ProfileImportReport {
+        projects: Vec::new(),
+        conversations: Vec::new(),
+        copied: Vec::new(),
+        reviews: Vec::new(),
+        routines: vec![(item("routine one"), "routine-1".to_owned())],
+        pending: (0..30)
+            .map(|index| item(&format!("pending {index}")))
+            .collect(),
+    };
+    window.dispatch(Message::Import(Import::Profile(Action::Applied(Ok(Arc::new(
+        report,
+    ))))));
+    let labels = element_texts(panel(&window.app));
+    assert!(
+        labels.iter().any(|label| label.contains("pending 0")),
+        "the first pending detail is missing: {labels:?}"
+    );
+    assert!(
+        labels.iter().any(|label| label == "1 / 2"),
+        "the second page navigation is missing: {labels:?}"
+    );
+    window.dispatch(Message::Import(Import::Profile(Action::Page(1))));
+    let labels = element_texts(panel(&window.app));
+    assert!(
+        labels.iter().any(|label| label.contains("routine one"))
+            && labels.iter().any(|label| label == "routine-1"),
+        "the routine detail is missing: {labels:?}"
+    );
+    assert!(
+        labels.iter().any(|label| label == "2 / 2"),
+        "the last page navigation is missing: {labels:?}"
+    );
+}

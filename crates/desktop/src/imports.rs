@@ -595,6 +595,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn profile_actions_stay_local_while_reads_and_searches_do_not() {
+        for local in [
+            profile::Action::Review,
+            profile::Action::Apply,
+            profile::Action::Open(0),
+            profile::Action::Choose(None),
+            profile::Action::Remove(PathBuf::from("/missing")),
+        ] {
+            assert!(Message::Profile(local).requires_local());
+        }
+        for remote in [
+            Message::Profile(profile::Action::Source("root".into())),
+            Message::Search("first".into()),
+            Message::Load,
+        ] {
+            assert!(!remote.requires_local());
+        }
+    }
+
+    #[test]
+    fn import_debug_names_hide_the_payload() {
+        let path = PathBuf::from("/secret/profile");
+        for (message, want) in [
+            (Message::WholeProfile, "WholeProfile"),
+            (Message::Profile(profile::Action::Review), "ProfileImport"),
+            (Message::PathChanged(path.display().to_string()), "ImportPathChanged"),
+            (Message::Browse, "BrowseHistory"),
+            (Message::Load, "LoadHistory"),
+            (Message::Search("needle".into()), "SearchHistory"),
+            (Message::Import(Selection::Matching), "ImportConversation"),
+            (Message::OpenImported, "OpenImportedConversation"),
+            (Message::Clear, "ClearImportSource"),
+        ] {
+            assert_eq!(format!("{message:?}"), want);
+        }
+    }
+
+    #[test]
     fn searching_during_a_copy_leaves_the_copy_running() {
         let mut panel = ImportPanel {
             working: Some("Copying"),
