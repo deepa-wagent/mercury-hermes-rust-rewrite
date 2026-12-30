@@ -1085,8 +1085,7 @@ impl Library {
         let mut catalog = match &saved {
             Some(document) => Catalog::from_document(document)?,
             None => match File::open(&legacy) {
-                Ok(file) => serde_json::from_reader(file)
-                    .context("Could not read the native conversation catalog")?,
+                Ok(file) => read_legacy_catalog(file)?,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Catalog::default(),
                 Err(error) => {
                     return Err(error).context("Could not open the native conversation catalog");
@@ -1129,6 +1128,11 @@ impl Library {
     pub fn catalog_revision(&self) -> Option<i64> {
         db::document_revision(&self.root, CATALOG).ok().flatten()
     }
+}
+
+fn read_legacy_catalog(reader: impl std::io::Read) -> Result<Catalog> {
+    serde_json::from_reader(std::io::BufReader::new(reader))
+        .context("Could not read the native conversation catalog")
 }
 
 const CATALOG: &str = "catalog";
