@@ -376,7 +376,7 @@ def interactive(self):
     self.end_headers()
     try:
         self.wfile.write(payload)
-    except (BrokenPipeError, ConnectionResetError):
+    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
         pass
 
 
@@ -528,7 +528,15 @@ def replay(packages, root):
         check_saved(root, req, port, new)
         assert "After upgrade" in json.dumps(history(req, session))
     print("PASS candidate usable after interrupted staging")
-    terminal.update()
+    update_failure = None
+    try:
+        terminal.update()
+    except (RuntimeError, AssertionError, OSError, subprocess.SubprocessError) as error:
+        update_failure = error
+        print(
+            "Terminal update failed, continuing independent Desktop recovery checks:",
+            error,
+        )
     later = packages.activate("later")
     version = call(root, later, "--version").strip()
     print("Rehearsal package", version)
@@ -538,7 +546,8 @@ def replay(packages, root):
         check_saved(root, req, port, proof)
         check_saved(root, req, port, new)
         import_history(req)
-        terminal.test_chat("later", session)
+        if update_failure is None:
+            terminal.test_chat("later", session)
         assert turn(req, "After second update", session) == session
     with gateway(root, later) as (req, _, __, port):
         assert "After second update" in json.dumps(history(req, session))
@@ -561,6 +570,8 @@ def replay(packages, root):
     print(
         "PASS byte-for-byte backup restored, stable chat reopened, later changes retained separately"
     )
+    if update_failure is not None:
+        raise update_failure
 
 
 def check_imports(root, package):

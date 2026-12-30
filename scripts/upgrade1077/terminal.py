@@ -1,6 +1,7 @@
 """Run the installed native updater with a private transport and a disposable home."""
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -39,7 +40,20 @@ class Terminal:
         )
         self.env["PATH"] = str(self.prefix) + os.pathsep + self.env["PATH"]
         installer = self.work / "candidate" / ("mercury-install-" + arch + suffix)
-        if os.name != "nt":
+        if os.name == "nt":
+            # Keep the offline transport next to both test programs. Windows
+            # can resolve the system copy before the process's inherited PATH.
+            assert self.bin.is_relative_to(root) and not self.bin.exists()
+            self.bin.mkdir(parents=True)
+            shutil.copyfile(tool, self.bin / tool.name)
+            shutil.copyfile(installer, self.prefix / installer.name)
+            installer = self.prefix / installer.name
+            # An accidental network lookup must fail even when public Latest
+            # happens to point to the same version as the fixture.
+            self.env.update(
+                HTTPS_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1,localhost"
+            )
+        else:
             installer.chmod(0o700)
         self.launch("candidate", installer)
         self.check("candidate")
