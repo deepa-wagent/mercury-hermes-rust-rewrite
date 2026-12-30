@@ -74,7 +74,7 @@ class Terminal:
             self.exe
         )
         assert (self.receipt.parent / "Reliquary-NOTICE").is_file()
-        expected = "0.6.1" if label == "later" and sys.platform != "linux" else "0.6.0"
+        expected = "0.6.1" if label == "later" else "0.6.0"
         assert expected in self.launch(label, self.exe, "--version")
         assert "openrouter" in self.launch(label, self.exe, "providers")
         print("Terminal receipt", label, package, binary)
@@ -101,7 +101,10 @@ class Terminal:
         self.check("later")
         after = self.receipt.read_bytes()
         self.launch("later", self.exe, "update")
-        assert prior != after and self.receipt.read_bytes() == after
+        assert (
+            prior.splitlines()[1] != after.splitlines()[1]
+            and self.receipt.read_bytes() == after
+        )
         print(
             "PASS interrupted transfer, stable retry and no-op repeat through installed CLI"
         )

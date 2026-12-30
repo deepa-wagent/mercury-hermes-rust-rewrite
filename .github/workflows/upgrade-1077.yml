@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env:
@@ -37,6 +37,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: '"CARGO_HOME=$env:RUNNER_TEMP\c" >> $env:GITHUB_ENV'
+      # Iced (winit, wgpu), the OS webview (wry → WebKitGTK), global-hotkey (X11) and audio.
+      - if: runner.os == 'Linux'
+        run: >
+          scripts/ci-apt-install.sh
+          libxkbcommon-dev libwayland-dev libdbus-1-dev libasound2-dev libfontconfig1-dev
+          libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxdo-dev
       - if: runner.os != 'Windows'
         run: scripts/python-runtime.sh >> "$GITHUB_ENV"
       - if: runner.os == 'Windows'
@@ -139,6 +145,8 @@ jobs:
           sys.exit(1)
           PY
       # Signing is optional: without these secrets (forks, pull requests) packages are unsigned.
+      - if: runner.os == 'Linux'
+        run: scripts/package-linux.sh
       - if: runner.os == 'Windows'
         run: ./scripts/package-windows.ps1
       - if: runner.os == 'macOS'

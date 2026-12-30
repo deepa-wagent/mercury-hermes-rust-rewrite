@@ -107,15 +107,12 @@ subprocess.run(
 assert sha(stable / package) == expected
 print("stable", package, expected)
 acquire("candidate", 52716906727, "v0.6.0")
-if os_name == "Linux":
-    acquire("later", 52716835972, "main")
-else:
-    later = work / "later"
-    later.mkdir()
-    for f in Path("dist").iterdir():
-        if f.is_file() and f.name.startswith(("Mercury-", "mercury-install-")):
-            shutil.move(f, later / f.name)
-            print("later", f.name, sha(later / f.name))
-    assert (later / package).stat().st_size > 0
-    for check in later.glob("*.sha256"):
-        assert check.read_text().split()[0] == sha(later / check.stem)
+later = work / "later"
+later.mkdir()
+for f in Path("dist").iterdir():
+    if f.is_file() and f.name.startswith(("Mercury-", "mercury-install-")):
+        shutil.move(f, later / f.name)
+        print("later", f.name, sha(later / f.name))
+assert (later / package).stat().st_size > 0
+for check in later.glob("*.sha256"):
+    assert check.read_text().split()[0] == sha(later / check.stem)
