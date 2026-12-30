@@ -191,4 +191,15 @@ mod tests {
             && c.session.id == chat.session.id
             && c.session.project_id == chat.session.project_id));
     }
+
+    #[test]
+    fn a_review_belongs_only_to_the_library_it_prepared_for() {
+        let fixture = super::super::tests::profile();
+        let temp = tempfile::tempdir().unwrap();
+        let library = Library::open(temp.path().join("destination")).unwrap();
+        let other = Library::open(temp.path().join("other")).unwrap();
+        let review = ProfileReview::prepare(&library, &fixture.root, &BTreeMap::new()).unwrap();
+        assert!(review.belongs_to(&library));
+        assert!(!review.belongs_to(&other));
+    }
 }
