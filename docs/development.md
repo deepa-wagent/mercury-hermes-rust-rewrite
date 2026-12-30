@@ -183,6 +183,10 @@ A linker map from the same link attributes baseline bytes to archives. The large
 
 `Cargo.lock` contains tungstenite 0.26.2 (through vendored songbird 0.6.1), 0.29.0 (through axum 0.8.9) and 0.30.0. Their linked map attribution was about 165 KB total (0.08% of the executable), so deduplicating them is not material. Both pinning crates are already at their latest release; removing the extra versions would require patching axum and vendored songbird.
 
+## Measure memory capture summary copies
+
+Run `cargo test --locked -p mercury-library --lib authority_filter_preserves_roster_and_hidden_chats_in_catalog_order` to verify that filtering directories before summary construction retains catalog order and roster, hidden and archived chats. A test-only counter checks that excluding every directory copies no summary metadata. The manual `cargo test --locked -p mercury-library --lib compare_authority_summary_filtering -- --ignored --nocapture` alternates filtering before and after summary construction for 500 chats, with both all-included and all-excluded predicates. Those timings isolate in-memory catalog projection, excluding settings reads and full memory reconciliation.
+
 ## Measure Desktop startup and a streaming cancellation
 
 Run this opt-in check in a graphical session. It opens one temporary Desktop window with a fresh local profile, disables plugin updates, makes one request to a loopback fixture, interrupts the still-open reply, closes the window and stops that profile’s gateway. It needs no account or model key.
