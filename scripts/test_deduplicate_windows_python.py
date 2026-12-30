@@ -1,6 +1,7 @@
 """Platform-independent fixtures for the Windows package DLL inventory."""
 
 import importlib.util
+import os
 import tempfile
 import unittest
 import zipfile
@@ -18,6 +19,24 @@ class WindowsPythonInventory(unittest.TestCase):
         for name in stage.RUNTIME_DLLS:
             (root / name).write_bytes(name.encode())
             (root / "python" / name).write_bytes(name.encode())
+
+    @unittest.skipUnless(os.name == "nt", "Windows directory junction")
+    def test_junction_does_not_remove_external_files(self):
+        import _winapi
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "stage"
+            root.mkdir()
+            (root / "mercury-python-host.exe").touch()
+            (root / "python3.dll").write_bytes(b"preserve")
+            outside = root.parent / "outside"
+            outside.mkdir()
+            target = outside / "python3.dll"
+            target.write_bytes(b"preserve")
+            _winapi.CreateJunction(str(outside), str(root / "python"))
+            with self.assertRaises(RuntimeError):
+                stage.deduplicate(root)
+            self.assertEqual(target.read_bytes(), b"preserve")
 
     def test_identical_nested_dlls_removed_and_everything_else_retained(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -38,7 +38,9 @@ finally:
 
 def deduplicate(root: Path) -> dict:
     nested = root / "python"
-    if root.is_symlink() or not root.is_dir() or not nested.is_dir() or nested.is_symlink():
+    if not root.is_dir() or not nested.is_dir() or any(
+        p.is_symlink() or (os.name == "nt" and p.is_junction()) for p in (root, nested)
+    ):
         raise RuntimeError("Expected a staged Windows package with a real python directory")
     if not (root / "mercury-python-host.exe").is_file():
         raise RuntimeError("Expected mercury-python-host.exe beside the bundled runtime")
