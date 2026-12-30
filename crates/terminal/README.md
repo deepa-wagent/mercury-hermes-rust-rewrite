@@ -210,4 +210,6 @@ Choose `once` only for a reviewed action you intend to permit. For a clarificati
 
 ## Test
 
+Transcript cache tests check that repeated frames reuse their layout key and that width or skin changes rebuild the cached rows with the new layout.
+
 `cargo test --locked -p mercury-cli` exercises the editor, rendering and command handling. Process tests use a disposable store, a loopback model and a pseudo-terminal. They do not require a paid model or live messaging account.
