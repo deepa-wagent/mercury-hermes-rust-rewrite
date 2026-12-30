@@ -75,7 +75,7 @@ class Packages:
         ]
 
     def stage(self):
-        # The staged version is local metadata over the second main build.
+        # Use the locally built fixture only within this disposable profile.
         exe = "release-rehearsal" + (".exe" if os.name == "nt" else "")
         tool = self.work / "probe" / "target" / "debug" / exe
         local = self.root / "stage"

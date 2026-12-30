@@ -9,7 +9,7 @@ root = Path(__file__).resolve().parents[2]
 work = Path(sys.argv[1]).resolve()
 p = work / "probe"
 shutil.copytree(Path(__file__).parent / "probe", p)
-source = (root / "crates/desktop/src/updates.rs").read_text()
+source = (root / "crates/desktop/src/updates.rs").read_text(encoding="utf-8")
 
 
 def take(a, b):
@@ -29,7 +29,8 @@ def take(a, b):
                 "fn start_download(app:",
             ),
         ]
-    )
+    ),
+    encoding="utf-8",
 )
 shutil.copyfile(root / "Cargo.lock", p / "Cargo.lock")
 subprocess.run(["cargo", "build", "--quiet"], cwd=p, check=True)
