@@ -314,7 +314,11 @@ async fn a_reviewed_profile_report_pages_and_labels_every_item() {
         return;
     }
     use crate::imports::profile::Action;
-    use mercury_library::{Disposition, PreviewItem, PreviewKind, ProfileImportReport};
+    use mercury_engine::managed_skills::{ReviewStatus, ReviewSummary};
+    use mercury_library::{
+        Disposition, ImportReport, PreviewItem, PreviewKind, ProfileImportReport,
+        SessionSource, SessionSummary,
+    };
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
@@ -344,11 +348,41 @@ async fn a_reviewed_profile_report_pages_and_labels_every_item() {
     };
     let report = ProfileImportReport {
         projects: Vec::new(),
-        conversations: Vec::new(),
+        conversations: vec![ImportReport {
+            session: SessionSummary {
+                id: "imported-chat".to_owned(),
+                title: "Imported chat".to_owned(),
+                project_id: None,
+                directory: PathBuf::new(),
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                last_active: None,
+                bot: None,
+                member_readable: None,
+                roster_audience: None,
+                source: SessionSource::Native,
+                archived: false,
+                hidden: false,
+                pinned: false,
+                parent_id: None,
+            },
+            imported_messages: 1,
+            archive_path: PathBuf::new(),
+            already_imported: false,
+            warnings: Vec::new(),
+        }],
         copied: Vec::new(),
-        reviews: Vec::new(),
+        reviews: vec![(
+            item("review one"),
+            ReviewSummary {
+                id: "review-1".to_owned(),
+                revision: "r1".to_owned(),
+                status: ReviewStatus::Pending,
+                skills: Vec::new(),
+            },
+        )],
         routines: vec![(item("routine one"), "routine-1".to_owned())],
-        pending: (0..30)
+        pending: (0..29)
             .map(|index| item(&format!("pending {index}")))
             .collect(),
     };
@@ -375,4 +409,23 @@ async fn a_reviewed_profile_report_pages_and_labels_every_item() {
         labels.iter().any(|label| label == "2 / 2"),
         "the last page navigation is missing: {labels:?}"
     );
+}
+
+#[tokio::test]
+async fn clearing_the_profile_returns_to_history_import() {
+    if !in_isolated_profile() {
+        return;
+    }
+    let (app, _boot) = Mercury::new();
+    let mut window = Window::from_app(app);
+    window.dispatch(Message::Import(Import::WholeProfile));
+    assert!(
+        element_texts(panel(&window.app))
+            .iter()
+            .any(|label| label == "Choose profile…")
+    );
+    window.dispatch(Message::Import(Import::Clear));
+    let labels = element_texts(panel(&window.app));
+    assert!(labels.iter().all(|label| label != "Choose profile…"));
+    assert!(labels.iter().any(|label| label == "Bring a whole profile…"));
 }
