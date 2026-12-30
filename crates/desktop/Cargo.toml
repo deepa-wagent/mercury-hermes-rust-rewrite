@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [features]
 openai-server = ["mercury-gateway/openai-server"]
+moa = ["mercury-gateway/moa"]
 prompt-history = ["mercury-gateway/prompt-history", "dep:mercury-local-prompt-history-plugin"]
 warlock = ["mercury-gateway/warlock", "mercury-engine/warlock"]
 default = ["reliquary", "onboarding-guide", "portal-billing", "image-generation"]
