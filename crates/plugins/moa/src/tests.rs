@@ -496,10 +496,11 @@ async fn chat_uses_the_default_only_when_no_preset_was_requested() {
     };
     assert!(text.starts_with("from summary"));
     assert_eq!(text.matches("aggregator_spend").count(), 1);
-    let calls = f.calls.lock().unwrap();
-    assert_eq!(calls.len(), 2);
-    assert_eq!(calls[0]["messages"][1]["content"], "compare");
-    drop(calls);
+    {
+        let calls = f.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0]["messages"][1]["content"], "compare");
+    }
     let named = chat(f.home.path(), "/moa --preset normal compare", &f.cancel)
         .await
         .unwrap();
